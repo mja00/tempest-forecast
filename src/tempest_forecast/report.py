@@ -57,7 +57,7 @@ def run(model_path: str | None = None) -> Report:
     station = data.load_station()
     hourly = data.load_hourly()
     frame = data.extend_with_live_nwp(hourly, station, model.HORIZON)
-    fc = model.forecast(model.load_pipeline(model_path), frame, station.timezone)
+    fc = model.forecast(model.load_pipeline(model_path or model.FORECAST_MODEL), frame, station.timezone)
     probs = {}
     if precip.MODEL_PATH.exists():
         probs = precip.predict(precip.load(), frame, station.timezone, model.HORIZON)
@@ -112,7 +112,7 @@ def run_daily(model_path: str | None = None) -> DailyReport:
     hourly = data.load_hourly()
     horizon = daily.horizon_hours(hourly.index[-1], station.timezone)
     frame = data.extend_with_live_nwp(hourly, station, horizon)
-    pipeline = model.load_pipeline(model_path, daily.DAILY_DIR)
+    pipeline = model.load_pipeline(model_path or daily.default_model())
     fc = model.forecast(pipeline, frame, station.timezone, horizon)
     days = daily.summarize(fc, station.timezone)
     if precip.DAILY_MODEL_PATH.exists():

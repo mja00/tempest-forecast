@@ -126,10 +126,18 @@ def extend_with_live_nwp(hourly: pd.DataFrame, station: Station, horizon: int) -
 
 
 def load_lead_archives(index: pd.DatetimeIndex) -> np.ndarray:
-    """NWP columns per lead day aligned to `index`: shape (lead days, len(index), NWP columns)."""
-    return np.stack(
-        [nwp.load_history(lead).reindex(index)[nwp.NWP_COLUMNS].to_numpy() for lead in nwp.LEAD_DAYS]
-    )
+    """NWP columns per lead day aligned to `index`: shape (lead days, len(index), NWP columns).
+
+    Hourly `notify` refreshes only the day-1 archive. A stale longer-lead archive would leave the recent
+    holdout with missing NWP that covariate interpolation silently flattens, so it is refused instead.
+    """
+    archives = [nwp.load_history(lead) for lead in nwp.LEAD_DAYS]
+    stale = [lead for lead, a in zip(nwp.LEAD_DAYS, archives, strict=True) if a.index.max() < index[-1]]
+    if stale:
+        raise SystemExit(
+            f"NWP archives for lead days {stale} end before the observations; run `tempest fetch`"
+        )
+    return np.stack([a.reindex(index)[nwp.NWP_COLUMNS].to_numpy() for a in archives])
 
 
 def to_hourly(minute: pd.DataFrame) -> pd.DataFrame:

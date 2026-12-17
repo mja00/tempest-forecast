@@ -9,7 +9,7 @@ from . import daily, data, evaluate, finetune, model, notify, precip, report, sc
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
-# Settings shared by `finetune`, `finetune-daily`, `train-precip`, and the unattended `retrain`.
+# Settings shared by `finetune-daily`, `train-precip`, and the unattended `retrain`.
 HOLDOUT_DAYS = 30
 FINETUNE_STEPS = 400
 FINETUNE_BATCH = 8
@@ -31,7 +31,9 @@ def fetch(
 
 @app.command()
 def forecast(
-    model_path: str | None = typer.Option(None, help="Checkpoint dir; default: fine-tuned if present."),
+    model_path: str | None = typer.Option(
+        None, help=f"Checkpoint dir or HF id; default: {model.FORECAST_MODEL}."
+    ),
 ) -> None:
     """Forecast the next 24 hours with 80% intervals, precipitation probabilities, and pressure tendency."""
     rep = report.run(model_path)
@@ -76,20 +78,6 @@ def notify_daily_cmd() -> None:
         raise
 
 
-@app.command("finetune")
-def finetune_cmd(
-    steps: int = typer.Option(FINETUNE_STEPS),
-    holdout_days: int = typer.Option(
-        HOLDOUT_DAYS, help="Trailing days excluded from training so `evaluate` stays honest."
-    ),
-    lr: float = typer.Option(1e-6, help="Chronos-2 default for full fine-tuning."),
-    batch_size: int = typer.Option(FINETUNE_BATCH),
-) -> None:
-    """Fine-tune Chronos-2 on this station's history into models/finetuned."""
-    station = data.load_station()
-    finetune.finetune(data.load_hourly(), station.timezone, holdout_days, steps, lr, batch_size)
-
-
 @app.command("finetune-daily")
 def finetune_daily_cmd(
     steps: int = typer.Option(FINETUNE_STEPS),
@@ -109,11 +97,13 @@ def finetune_daily_cmd(
 @app.command("evaluate")
 def evaluate_cmd(
     holdout_days: int = typer.Option(HOLDOUT_DAYS),
-    model_path: str | None = typer.Option(None, help="Checkpoint dir; default: fine-tuned if present."),
+    model_path: str | None = typer.Option(
+        None, help=f"Checkpoint dir or HF id; default: {model.FORECAST_MODEL}."
+    ),
 ) -> None:
     """Backtest on the trailing holdout: MAE vs naive baselines, 80% interval coverage, rain Brier score."""
     station = data.load_station()
-    pipeline = model.load_pipeline(model_path)
+    pipeline = model.load_pipeline(model_path or model.FORECAST_MODEL)
     result = evaluate.backtest(pipeline, data.load_hourly(), station.timezone, holdout_days)
     with pd.option_context("display.width", 200, "display.float_format", "{:.3f}".format):
         typer.echo(result.to_string())
@@ -127,7 +117,7 @@ def evaluate_daily_cmd(
     """Backtest noon 7-day outlooks: daily high/low/gust MAE vs raw NWP and 80% coverage, per lead day."""
     station = data.load_station()
     hourly = data.load_hourly()
-    pipeline = model.load_pipeline(model_path, daily.DAILY_DIR)
+    pipeline = model.load_pipeline(model_path or daily.default_model())
     result = daily.backtest(
         pipeline, hourly, data.load_lead_archives(hourly.index), station.timezone, holdout_days
     )
@@ -154,7 +144,7 @@ def train_precip(
 
 @app.command()
 def retrain() -> None:
-    """Unattended monthly job: fetch, retrain all four models, backtest, and post the scores to Discord."""
+    """Unattended monthly job: fetch, retrain precipitation and 7-day models, backtest, post to Discord."""
     try:
         station, _ = data.sync_observations(days=365)
         tz = station.timezone
@@ -164,10 +154,9 @@ def retrain() -> None:
         skill = precip.backtest(models, hourly, tz, HOLDOUT_DAYS)
         clf = precip.train_daily(hourly, archives, tz, HOLDOUT_DAYS)
         daily_skill = precip.backtest_daily(clf, hourly, archives, tz, HOLDOUT_DAYS)
-        finetune.finetune(hourly, tz, HOLDOUT_DAYS, FINETUNE_STEPS, 1e-6, FINETUNE_BATCH)
         scores = evaluate.backtest(model.load_pipeline(), hourly, tz, HOLDOUT_DAYS)
         finetune.finetune_daily(hourly, archives, tz, HOLDOUT_DAYS, FINETUNE_STEPS, 1e-6, FINETUNE_BATCH)
-        pipeline = model.load_pipeline(finetuned=daily.DAILY_DIR)
+        pipeline = model.load_pipeline(daily.DAILY_DIR)
         daily_scores = daily.backtest(pipeline, hourly, archives, tz, HOLDOUT_DAYS)
         notify.post_retrain(skill, scores, daily_skill, daily_scores)
     except Exception as exc:

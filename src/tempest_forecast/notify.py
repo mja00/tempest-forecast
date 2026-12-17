@@ -10,6 +10,7 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from . import chart
+from .model import FORECAST_MODEL
 from .report import DailyReport, Report
 
 IS_COMPONENTS_V2 = 1 << 15
@@ -99,7 +100,7 @@ def post_retrain(
         _text("## Monthly retrain complete"),
         _separator(),
         _text(f"**Precipitation skill, 30-day holdout**\n```\n{skill}\n```"),
-        _text(f"**Chronos-2 backtest (SI units)**\n```\n{mae}\n```"),
+        _text(f"**24h backtest, {FORECAST_MODEL} (SI units)**\n```\n{mae}\n```"),
         _text("**7-day outlook, noon origins**\n```\n" + "\n".join(outlook) + "\n```"),
     ]
     _send(_container(body, COLOR_RETRAIN))

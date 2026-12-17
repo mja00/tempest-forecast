@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .model import CONTEXT_HOURS, QUANTILES, Forecast, Pipeline, build_input, predict_quantiles
+from .model import BASE_MODEL, CONTEXT_HOURS, QUANTILES, Forecast, Pipeline, build_input, predict_quantiles
 from .nwp import LEAD_DAYS, NWP_COLUMNS
 
 DAYS = 7
@@ -25,6 +25,11 @@ LEAD_INDEX = np.minimum(np.ceil(np.arange(1, HORIZON + 1) / 24), max(LEAD_DAYS))
 # A day needs this many observed hours before its high, low, or rain label counts as truth.
 MIN_HOURS = 20
 INTERVAL = {"q10": 0.1, "median": 0.5, "q90": 0.9}
+
+
+def default_model() -> str | Path:
+    """The fine-tuned 7-day checkpoint when present, otherwise the zero-shot Chronos-2 it is tuned from."""
+    return DAILY_DIR if DAILY_DIR.exists() else BASE_MODEL
 
 
 def horizon_hours(origin: pd.Timestamp, timezone: str) -> int:

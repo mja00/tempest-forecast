@@ -1,6 +1,7 @@
 """Chronos forecasting: joint multivariate quantiles plus rain probabilities and pressure tendency.
 
-Fine-tuning needs Chronos-2; Chronos-3 checkpoints (`amazon/chronos-3-*`) run zero-shot through the same path.
+The 24h forecast runs Chronos-3 small zero-shot; the 7-day model is a fine-tuned Chronos-2 (Chronos-3 cannot
+be fine-tuned yet). Both go through the same input and output path.
 """
 
 from __future__ import annotations
@@ -19,8 +20,10 @@ from .nwp import NWP_COLUMNS
 
 Pipeline = Chronos2Pipeline | Chronos3Pipeline
 
+# Zero-shot, it beat the fine-tuned Chronos-2 on every 24h variable but pressure in the Dec 2026 backtest.
+FORECAST_MODEL = "amazon/chronos-3-small"
+# Starting point for fine-tuning the 7-day model.
 BASE_MODEL = "amazon/chronos-2"
-FINETUNED_DIR = Path("models/finetuned")
 HORIZON = 24
 # Chronos-2 accepts 8192 steps; a year of hourly data fits, so the model sees last year's season.
 CONTEXT_HOURS = 8192
@@ -35,14 +38,9 @@ def device() -> str:
     return "cpu"
 
 
-def load_pipeline(path: str | Path | None = None, finetuned: Path = FINETUNED_DIR) -> Pipeline:
-    """Load `path`, else the `finetuned` checkpoint when present, otherwise the zero-shot base model.
-
-    The pipeline class (Chronos-2 or Chronos-3) is picked from the checkpoint's config.
-    """
-    if path is None:
-        path = finetuned if finetuned.exists() else BASE_MODEL
-    # Threaded loading can deadlock on the GIL (transformers 5.17, safetensors 0.8.0); 120M loads fast anyway.
+def load_pipeline(path: str | Path = FORECAST_MODEL) -> Pipeline:
+    """Load a checkpoint dir or Hugging Face id; the class (Chronos-2 or Chronos-3) comes from its config."""
+    # Threaded loading can deadlock on the GIL (transformers 5.17, safetensors 0.8.0); small models load fast.
     os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
     return BaseChronosPipeline.from_pretrained(str(path), device_map=device(), dtype=torch.float32)
 

@@ -6,17 +6,18 @@ an M-series Mac.
 Inputs: your station's history plus the numerical weather model for your coordinates (Open-Meteo, free, no
 key). The models learn how the global forecast maps onto your specific spot.
 
-- **Chronos-2** (`amazon/chronos-2`, 120M params, Apache-2.0) forecasts temperature, humidity, pressure, wind
-  and rain amount jointly as one multivariate series. The NWP forecast plus hour-of-day and season are fed as
-  known-future covariates, so it acts as a learned local bias correction. Every value comes with an 80%
-  interval from its quantile heads. Zero-shot works; `finetune` adapts it to your station in about 5 minutes.
+- **Chronos-3 small** (`amazon/chronos-3-small`, 156M params, Apache-2.0) forecasts the next 24 hours of
+  temperature, humidity, pressure, wind and rain amount jointly as one multivariate series. The NWP forecast
+  plus hour-of-day and season are fed as known-future covariates, so it acts as a local bias correction. Every
+  value comes with an 80% interval from its quantile heads. It runs zero-shot: on a 30-day backtest it beat a
+  Chronos-2 fine-tuned on this station for every variable except pressure (a tie).
 - **Precipitation classifier** (gradient boosting, scikit-learn) answers "any precipitation within the next
   1/3/6/12/24 hours?" by fusing the NWP precipitation forecast with what the station observes right now
   (pressure tendency, humidity and dewpoint-depression trends, recent rain, how the NWP has been biased lately).
-- **7-day outlook**: a second Chronos-2 checkpoint (`models/finetuned-daily`) forecasts 179 hours from local
-  noon and is summarised into daily high, low, and peak gust with 80% intervals. It is fine-tuned on 7-day
+- **7-day outlook**: a fine-tuned Chronos-2 checkpoint (`models/finetuned-daily`) forecasts 179 hours from
+  local noon and is summarised into daily high, low, and peak gust with 80% intervals. It is fine-tuned on 7-day
   windows whose NWP covariates are lead-matched (see below), so it learns how little to trust a day-5 NWP
-  instead of inheriting the 24h model's trust in a day-ahead one. A daily precipitation classifier gives
+  instead of a day-ahead one. A daily precipitation classifier gives
   "any precipitation that day" for each of the 7 days from the NWP forecast for that day and the lead time.
 
 ## Setup
@@ -39,14 +40,16 @@ uv run tempest forecast           # next 24h, local time
 uv run tempest daily              # next 7 days: high, low, gust, precipitation chance
 uv run tempest evaluate           # Chronos backtest on the trailing holdout
 uv run tempest evaluate-daily     # 7-day backtest per lead day vs the raw NWP
-uv run tempest finetune           # fine-tune Chronos-2 on your history (excludes the holdout)
-uv run tempest finetune-daily     # fine-tune the 7-day checkpoint (excludes the holdout)
+uv run tempest finetune-daily     # fine-tune Chronos-2 into the 7-day checkpoint (excludes the holdout)
 ```
 
-`forecast` and `evaluate` use `models/finetuned` when it exists, `daily` and `evaluate-daily` use
-`models/finetuned-daily`; otherwise the base model.
-Pass `--model-path amazon/chronos-2` to compare against the base. Output is in US units (°F, mph, inHg, in);
-everything is stored and modelled in SI.
+`forecast` and `evaluate` use `amazon/chronos-3-small`; `daily` and `evaluate-daily` use
+`models/finetuned-daily` when it exists, otherwise zero-shot `amazon/chronos-2`. Pass `--model-path` (a
+checkpoint dir or Hugging Face id, e.g. `amazon/chronos-3-base`) to compare. Output is in US units (°F, mph,
+inHg, in); everything is stored and modelled in SI.
+
+The hourly `notify` job only refreshes the day-1 NWP archive. `evaluate-daily`, `train-precip` and
+`finetune-daily` need all seven lead days current and stop with a hint otherwise; run `tempest fetch` first.
 
 ## Discord and scheduling
 
@@ -98,10 +101,10 @@ on highs (2.0 vs 2.25 °C). A 30-day holdout gives only ~22 days per lead, so tr
 - Rain threshold for "any precipitation" is 0.02 mm/h; the haptic sensor registers down to ~0.01 mm.
 - Wind is the one variable the NWP does not help with; a 10 m gridpoint wind says little about a specific
   backyard. Expect wind skill to stay modest.
-- Retrain the classifier and re-run `finetune` occasionally as history grows; both exclude the trailing holdout
-  so the printed skill stays honest.
+- `retrain` (monthly when scheduled) refits the classifiers and the 7-day model as history grows; all exclude
+  the trailing holdout so the printed skill stays honest.
 
 ## License
 
-MIT; see [LICENSE](LICENSE). Chronos-2 weights are Apache-2.0 and are downloaded from Hugging Face, not
-distributed here.
+MIT; see [LICENSE](LICENSE). Chronos-2 and Chronos-3 weights are Apache-2.0 and are downloaded from Hugging
+Face, not distributed here.

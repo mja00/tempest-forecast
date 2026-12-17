@@ -1,4 +1,4 @@
-"""Fine-tune Chronos-2 on this station's multivariate hourly history."""
+"""Fine-tune Chronos-2 into the 7-day outlook model on this station's multivariate hourly history."""
 
 from __future__ import annotations
 
@@ -11,29 +11,10 @@ import pandas as pd
 from chronos import Chronos2Pipeline
 
 from . import daily
-from .model import BASE_MODEL, FINETUNED_DIR, HORIZON, build_input, load_pipeline, training_task
+from .model import BASE_MODEL, load_pipeline, training_task
 
 # Shorter windows than inference: 8192-step contexts at batch size 32 do not fit in 16 GB.
 TRAIN_CONTEXT = 1024
-
-
-def finetune(
-    hourly: pd.DataFrame, timezone: str, holdout_days: int, steps: int, lr: float, batch_size: int
-) -> None:
-    """Fine-tune on everything before the holdout so `evaluate` on the holdout stays honest."""
-    train = hourly.iloc[: len(hourly) - holdout_days * 24] if holdout_days else hourly
-    if len(train) < 30 * 24:
-        raise SystemExit(f"need at least 30 days of training history, have {len(train) / 24:.0f}")
-    _fit(
-        [build_input(train, timezone)],
-        HORIZON,
-        FINETUNED_DIR,
-        steps,
-        lr,
-        batch_size,
-        # From the base model each time; starting from the last checkpoint would compound monthly retrains.
-        load_pipeline(BASE_MODEL),
-    )
 
 
 def finetune_daily(
@@ -55,7 +36,7 @@ def finetune_daily(
     if len(starts) < 120:
         raise SystemExit(f"need at least 30 days of 7-day training windows, have {len(starts) / 4:.0f}")
     tasks = [training_task(daily.window(hourly, archives, o, TRAIN_CONTEXT), timezone) for o in starts]
-    # Start from the base model: the 24h checkpoint's trust in day-1 NWP is what this model must unlearn.
+    # From the base model each time; starting from the last checkpoint would compound monthly retrains.
     _fit(
         tasks,
         daily.HORIZON,
