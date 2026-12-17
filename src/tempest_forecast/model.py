@@ -1,4 +1,7 @@
-"""Chronos-2 forecasting: joint multivariate quantiles plus rain probabilities and pressure tendency."""
+"""Chronos forecasting: joint multivariate quantiles plus rain probabilities and pressure tendency.
+
+Fine-tuning needs Chronos-2; Chronos-3 checkpoints (`amazon/chronos-3-*`) run zero-shot through the same path.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +12,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from chronos import Chronos2Pipeline
+from chronos import BaseChronosPipeline, Chronos2Pipeline, Chronos3Pipeline
 
 from .data import VARIABLE_NAMES, VARIABLES, Variable, time_covariates
 from .nwp import NWP_COLUMNS
+
+Pipeline = Chronos2Pipeline | Chronos3Pipeline
 
 BASE_MODEL = "amazon/chronos-2"
 FINETUNED_DIR = Path("models/finetuned")
@@ -30,13 +35,16 @@ def device() -> str:
     return "cpu"
 
 
-def load_pipeline(path: str | Path | None = None, finetuned: Path = FINETUNED_DIR) -> Chronos2Pipeline:
-    """Load `path`, else the `finetuned` checkpoint when present, otherwise the zero-shot base model."""
+def load_pipeline(path: str | Path | None = None, finetuned: Path = FINETUNED_DIR) -> Pipeline:
+    """Load `path`, else the `finetuned` checkpoint when present, otherwise the zero-shot base model.
+
+    The pipeline class (Chronos-2 or Chronos-3) is picked from the checkpoint's config.
+    """
     if path is None:
         path = finetuned if finetuned.exists() else BASE_MODEL
     # Threaded loading can deadlock on the GIL (transformers 5.17, safetensors 0.8.0); 120M loads fast anyway.
     os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
-    return Chronos2Pipeline.from_pretrained(str(path), device_map=device(), dtype=torch.float32)
+    return BaseChronosPipeline.from_pretrained(str(path), device_map=device(), dtype=torch.float32)
 
 
 @dataclass
@@ -79,9 +87,7 @@ def training_task(window: pd.DataFrame, timezone: str) -> dict:
     }
 
 
-def forecast(
-    pipeline: Chronos2Pipeline, frame: pd.DataFrame, timezone: str, horizon: int = HORIZON
-) -> Forecast:
+def forecast(pipeline: Pipeline, frame: pd.DataFrame, timezone: str, horizon: int = HORIZON) -> Forecast:
     """`frame` is `data.extend_with_live_nwp` output: observations followed by `horizon` live-NWP rows."""
     task = build_input(frame, timezone, horizon)
     return Forecast(index=frame.index[-horizon:], quantiles=predict_quantiles(pipeline, [task])[0])
@@ -95,11 +101,15 @@ def _covariates(rows: pd.DataFrame, timezone: str) -> dict[str, np.ndarray]:
     return cov
 
 
-def predict_quantiles(pipeline: Chronos2Pipeline, tasks: list[dict]) -> list[dict[str, np.ndarray]]:
-    """Run same-schema tasks; returns per-task {variable: (n_quantiles, horizon)}, physically clipped."""
+def predict_quantiles(pipeline: Pipeline, tasks: list[dict]) -> list[dict[str, np.ndarray]]:
+    """Run same-schema tasks; returns per-task {variable: (n_quantiles, horizon)}, physically clipped.
+
+    Cross-learning stays off (Chronos-3 defaults it on): backtest origins share a batch, and a later origin's
+    context holds an earlier origin's future, which would leak into its forecast.
+    """
     horizon = len(next(iter(tasks[0]["future_covariates"].values())))
     quantiles, _ = pipeline.predict_quantiles(
-        tasks, prediction_length=horizon, quantile_levels=list(QUANTILES)
+        tasks, prediction_length=horizon, quantile_levels=list(QUANTILES), cross_learning=False
     )
     out = []
     for q in quantiles:

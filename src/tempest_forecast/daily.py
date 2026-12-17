@@ -10,9 +10,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from chronos import Chronos2Pipeline
 
-from .model import CONTEXT_HOURS, QUANTILES, Forecast, build_input, predict_quantiles
+from .model import CONTEXT_HOURS, QUANTILES, Forecast, Pipeline, build_input, predict_quantiles
 from .nwp import LEAD_DAYS, NWP_COLUMNS
 
 DAYS = 7
@@ -82,7 +81,7 @@ def window(hourly: pd.DataFrame, archives: np.ndarray, origin: int, context: int
 
 
 def backtest(
-    pipeline: Chronos2Pipeline,
+    pipeline: Pipeline,
     hourly: pd.DataFrame,
     archives: np.ndarray,
     timezone: str,

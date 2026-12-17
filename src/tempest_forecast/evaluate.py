@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from chronos import Chronos2Pipeline
 
 from .data import RAIN_THRESHOLD_MM, VARIABLE_NAMES, VARIABLES
-from .model import HORIZON, QUANTILES, build_input, exceedance_probability, predict_quantiles
+from .model import HORIZON, QUANTILES, Pipeline, build_input, exceedance_probability, predict_quantiles
 
 
-def backtest(
-    pipeline: Chronos2Pipeline, hourly: pd.DataFrame, timezone: str, holdout_days: int
-) -> pd.DataFrame:
+def backtest(pipeline: Pipeline, hourly: pd.DataFrame, timezone: str, holdout_days: int) -> pd.DataFrame:
     """Forecast 24h from each midnight-UTC origin in the holdout and score against what actually happened."""
     n = len(hourly)
     origins = [n - d * HORIZON for d in range(holdout_days, 0, -1) if n - d * HORIZON >= 48]
@@ -56,6 +53,6 @@ def backtest(
     return pd.DataFrame(rows).set_index("variable")
 
 
-def predict_all(pipeline: Chronos2Pipeline, tasks: list[dict]) -> np.ndarray:
+def predict_all(pipeline: Pipeline, tasks: list[dict]) -> np.ndarray:
     per_task = predict_quantiles(pipeline, tasks)
     return np.stack([np.stack([q[name] for name in VARIABLE_NAMES]) for q in per_task])

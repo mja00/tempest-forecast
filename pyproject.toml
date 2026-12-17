@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "mja00" }]
 requires-python = ">=3.11"
 dependencies = [
-    "chronos-forecasting>=1.5",
+    "chronos-forecasting>=3.0",
     "torch>=2.3",
     "pandas>=2.2",
     "pyarrow>=16",
@@ -39,3 +39,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.uv.sources]
+# Chronos-3 on MPS needs amazon-science/chronos-forecasting#567 (no float64), unreleased as of 3.0.0.
+chronos-forecasting = { git = "https://github.com/amazon-science/chronos-forecasting", rev = "5f8de80475311de2a7d874b06a7a8d7154d86614" }
